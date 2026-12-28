@@ -290,6 +290,8 @@ async function laufe(browser, g) {
     await geh('/push');
     await page.click('#push-an');
     pruef(await warteAuf(() => !!aboAmServer(U.polier)), 'Push einschalten: kein Abo am Server');
+    // Den Wunsch merkt die App erst nach der Antwort des Servers und lädt dann die Seite neu – beides abwarten, bevor die Sitzung endet
+    await page.waitForFunction((id) => JSON.parse(localStorage.getItem('bt_push_wunsch') || '[]').includes(id) && !document.querySelector('#push-an'), U.polier).catch(() => {});
     pruef(JSON.parse(await ls('bt_push_wunsch') || '[]').includes(U.polier), 'Push-Wunsch des Poliers am Gerät nicht gemerkt');
     db.lauf('DELETE FROM sitzung WHERE benutzer_id = ?', U.polier); // Sitzung am Server abgelaufen
     pruef(!aboAmServer(U.polier), 'Abo überlebt das Ende der Sitzung');
