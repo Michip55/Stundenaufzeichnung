@@ -56,7 +56,7 @@ Das Skript richtet automatisch ein: HTTPS-Zertifikat, Firewall, Schutz gegen Pas
 2. **Zweites Geschäftsführungs-Konto** anlegen (*Benutzer & Rechte → Benutzer*). Ein gesperrtes Geschäftsführungs-Konto kann niemand in der App entsperren – nur am Server (`docker compose run --rm app node server/entsperren.js <Personalnummer>`). Mit zwei Konten bleibt die Verwaltung trotzdem erreichbar.
 3. Unter *Mehr → Zwei-Faktor-Anmeldung* die **Zwei-Faktor-Anmeldung** für Geschäftsführung, Büro und Bauleiter einrichten (jede Person am eigenen Handy).
 4. Unter *Benutzer & Rechte → Dienste & Sicherheit* den Mailserver eintragen (Daten vom E-Mail-Anbieter, z. B. „SMTP-Server“), Test-Mail schicken. Dort auch – falls gewünscht – den KI-Schlüssel (Anthropic) eintragen.
-5. Preise, Baustellen (mit Koordinaten für das Wetter) und Mitarbeiter erfassen.
+5. Preise, Baustellen (mit Lage für Wetter und Standort beim Stempeln) und Mitarbeiter erfassen.
 
 ## Schritt 6: Handys der Mitarbeiter einrichten
 

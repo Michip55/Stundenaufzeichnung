@@ -5,7 +5,7 @@
 import { get, post, put, api } from '../api.js';
 import { ic, esc, fmt, parseZahl, laden, leer, banner, dialog, toast, speicher, $ } from '../ui.js';
 import { wienIso, wienLokal, wienHeute, stundenAus } from '../zahl.js';
-import { standortLage, kartenLink, genauText } from '../standort.js';
+import { lageImBuero, kartenLink } from '../standort.js';
 
 const TYP = { kommen: 'Kommen', gehen: 'Gehen', pause_start: 'Pause Beginn', pause_ende: 'Pause Ende', wechsel: 'Baustellenwechsel' };
 const QUELLE = { app: 'App', offline: 'offline nachgebucht', kolonne: 'durch Polier', buero: 'Korrektur Büro' };
@@ -39,10 +39,9 @@ export default async function korrektur(el, ctx) {
   const selbstHinweis = () => (selbst() ? `<div id="k-selbst-hinweis">${banner('warn', 'Eigene Zeiten – wird im Protokoll als Selbstkorrektur vermerkt.', 'shield')}</div>` : '');
   // 15.30: Standort beim Stempeln (nur wenn die Person es selbst eingeschaltet hatte) – Lage zur Baustelle und Link zur Karte
   const ortHtml = (x) => {
-    const l = standortLage(x.standort, bsAlle.find((b) => b.id === x.baustelleId));
+    const l = lageImBuero(x.standort, bsAlle.find((b) => b.id === x.baustelleId));
     if (!l) return '';
-    const g = genauText(x.standort.genauigkeit);
-    return `<span class="korr-ort" data-lage="${l.art}" title="Standort beim Stempeln${g ? ', Genauigkeit ' + g : ''}">${ic('pin', 'xs')}${esc(l.text)} · <a href="${esc(kartenLink(x.standort))}" target="_blank" rel="noopener noreferrer" data-karte>Karte</a></span>`;
+    return `<span class="korr-ort" data-lage="${l.art}" title="Standort beim Stempeln">${ic('pin', 'xs')}<span>${esc(l.text)}</span> · <a href="${esc(kartenLink(x.standort))}" target="_blank" rel="noopener noreferrer" data-karte>Karte</a></span>`;
   };
   const bsWahl = (gewaehlt, leerText) => `<select class="input lg" name="baustelleId" ${leerText ? '' : 'required'}>${leerText ? `<option value="">${leerText}</option>` : ''}${baustellen.filter((b) => b.status !== 'abgeschlossen' || b.id === gewaehlt).map((b) => `<option value="${b.id}" ${gewaehlt === b.id ? 'selected' : ''}>${esc(bsName(b.id))}</option>`).join('')}</select>`;
 

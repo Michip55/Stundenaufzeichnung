@@ -6,7 +6,7 @@
  * Ortung über Playwright (geolocation + permissions); Baustelle Pitten erhält Koordinaten, Kogler bleibt ohne.
  *  1. Geteiltes Gerät, Lukas: Hinweis „Standort wird nicht erfasst“; in „Mehr“ einschalten (Erlaubnis-Frage im Klick) →
  *     am Server je Person gespeichert; bleibt nach Abmelden/Anmelden an, kein bt_standort am Gerät.
- *  2. Kommen: sofort gebucht (Stempel-Anfrage ohne Standort, nicht verzögert), danach „Standort erfasst (±25 m)“, Standort
+ *  2. Kommen: sofort gebucht (Stempel-Anfrage ohne Standort, nicht verzögert), danach „Standort erfasst · bei der Baustelle (Messgenauigkeit ±25 m)“, Standort
  *     an genau dieser Buchung. Ohne Netz: Pause → „… wird mit der Buchung gesendet“, nach dem Wiederverbinden mit Standort.
  *  3. Am selben Gerät Roland: Schalter aus (erbt nichts), Kommen ohne Standort, keine Ortung, keine Anzeige.
  *  4. Büro, Korrektur Lukas: „bei der Baustelle“, „3,2 km von der Baustelle“, „Standort“ (Baustelle ohne Koordinaten), Link
@@ -139,7 +139,7 @@ async function laufe(browser, g) {
     k.anfragen.length = 0;
     await page.click('[data-stempel="kommen"]');
     await page.waitForSelector('.clock-card[data-status="arbeit"]');
-    await ortZeile(page, /^Standort erfasst \(±25 m\)$/, 'Kommen: „Standort erfasst (±25 m)“');
+    await ortZeile(page, /^Standort erfasst · bei der Baustelle \(Messgenauigkeit ±25 m\)$/, 'Kommen: „Standort erfasst · bei der Baustelle (Messgenauigkeit ±25 m)“');
     const kommen = letzte(U.mitarbeiter);
     pruef(kommen.typ === 'kommen' && Math.abs(kommen.lat - NAHE.latitude) < 1e-6 && Math.abs(kommen.lng - NAHE.longitude) < 1e-6 && kommen.genauigkeit === 25, `Kommen: Standort nicht an der Buchung (${JSON.stringify(kommen)})`);
     const st = k.anfragen.filter((a) => a.methode === 'POST' && a.url === '/zeit/stempeln');
@@ -152,7 +152,7 @@ async function laufe(browser, g) {
     await page.click('[data-stempel="pause_start"]');
     await page.waitForSelector('dialog[open] #pause-wahl');
     await page.click('dialog[open] [data-pause-min="offen"]');
-    await ortZeile(page, /^Standort erfasst \(±25 m\) – wird mit der Buchung gesendet$/, 'offline: „… wird mit der Buchung gesendet“');
+    await ortZeile(page, /^Standort erfasst · bei der Baustelle \(Messgenauigkeit ±25 m\) – wird mit der Buchung gesendet$/, 'offline: „… wird mit der Buchung gesendet“');
     const q = await page.evaluate(() => JSON.parse(localStorage.getItem('bt_stempel_queue') || '[]'));
     pruef(q.length === 1 && q[0].typ === 'pause_start' && q[0].standort && q[0].standort.genauigkeit === 25 && q[0].standortWartet === undefined, `offline: Warteschlange ohne Standort (${JSON.stringify(q)})`);
     await k.ctx.setOffline(false);
@@ -196,15 +196,15 @@ async function laufe(browser, g) {
     await b.geh(`#/korrektur?benutzerId=${U.mitarbeiter}`);
     await b.page.waitForSelector('#k-liste [data-buchung]');
     const zeile = (id) => b.page.locator(`#k-liste [data-buchung="${id}"] .korr-ort`);
-    pruef(await zeile(kommen.id).count() === 1 && (await zeile(kommen.id).innerText()).includes('bei der Baustelle') && await zeile(kommen.id).getAttribute('data-lage') === 'bei', `Korrektur: Kommen nicht „bei der Baustelle“ (${await zeile(kommen.id).innerText().catch(() => '–')})`);
+    pruef(await zeile(kommen.id).count() === 1 && (await zeile(kommen.id).innerText()).includes('bei der Baustelle (120 m entfernt, Genauigkeit ±25 m)') && await zeile(kommen.id).getAttribute('data-lage') === 'bei', `Korrektur: Kommen nicht „bei der Baustelle“ (${await zeile(kommen.id).innerText().catch(() => '–')})`);
     const karte = zeile(kommen.id).locator('a[data-karte]');
     const href = await karte.getAttribute('href');
     pruef((await karte.innerText()).trim() === 'Karte' && await karte.getAttribute('target') === '_blank' && /noopener/.test(await karte.getAttribute('rel')), 'Korrektur: Link „Karte“ fehlt oder öffnet nicht in neuem Fenster');
     pruef(href === `https://www.openstreetmap.org/?mlat=${Number(NAHE.latitude.toFixed(6))}&mlon=${NAHE.longitude}#map=17/${Number(NAHE.latitude.toFixed(6))}/${NAHE.longitude}`, `Korrektur: Karten-Link „${href}“`);
     pruef((await zeile(pause.id).innerText()).includes('bei der Baustelle'), 'Korrektur: offline nachgesendete Pause ohne Standort-Hinweis');
-    pruef((await zeile(alt[0].id).innerText()).includes('3,2 km von der Baustelle') && await zeile(alt[0].id).getAttribute('data-lage') === 'weg', `Korrektur: „3,2 km von der Baustelle“ fehlt (${await zeile(alt[0].id).innerText().catch(() => '–')})`);
+    pruef((await zeile(alt[0].id).innerText()).includes('3,2 km von der Baustelle (Genauigkeit ±15 m)') && await zeile(alt[0].id).getAttribute('data-lage') === 'weg', `Korrektur: „3,2 km von der Baustelle“ fehlt (${await zeile(alt[0].id).innerText().catch(() => '–')})`);
     const ohne = (await zeile(alt[1].id).innerText()).replace(/\s+/g, ' ').trim();
-    pruef(/^Standort · Karte$/.test(ohne) && await zeile(alt[1].id).getAttribute('data-lage') === 'ohne', `Korrektur: Baustelle ohne Koordinaten zeigt „${ohne}“ statt „Standort · Karte“`);
+    pruef(/^Standort \(Genauigkeit ±30 m\) – Lage der Baustelle nicht eingetragen · Karte$/.test(ohne) && await zeile(alt[1].id).getAttribute('data-lage') === 'ohne', `Korrektur: Baustelle ohne Koordinaten zeigt „${ohne}“ statt „Standort (Genauigkeit ±30 m) – Lage … nicht eingetragen · Karte“`);
     pruef(!(await b.api('/baustellen')).json.some((x) => x.id === BS.ternitz), 'Vorbedingung: archivierte Baustelle steht in GET /baustellen');
     const arch = (await zeile(alt[2].id).innerText().catch(() => '–')).replace(/\s+/g, ' ').trim();
     pruef(arch.includes('850 m von der Baustelle') && await zeile(alt[2].id).getAttribute('data-lage') === 'weg', `Korrektur: archivierte Baustelle zeigt „${arch}“ statt „850 m von der Baustelle“`);
@@ -333,7 +333,7 @@ async function laufe(browser, g) {
     await w.page.reload();
     await w.page.waitForSelector('#view');
     if (!/#\/stempeln/.test(w.page.url())) await w.geh('#/stempeln');
-    await ortZeile(w.page, /^Standort erfasst \(±25 m\)$/, 'Neu laden: Stempeluhr sendet den gemerkten Standort');
+    await ortZeile(w.page, /^Standort erfasst · bei der Baustelle \(Messgenauigkeit ±25 m\)$/, 'Neu laden: Stempeluhr sendet den gemerkten Standort');
     await w.page.waitForTimeout(300);
     pruef(nahe(s.db.eins('SELECT id, typ, lat, lng, genauigkeit FROM buchung WHERE id = ?', p9.id)), `Neu laden: gemerkter Standort ging verloren (${JSON.stringify(s.db.eins('SELECT lat FROM buchung WHERE id = ?', p9.id))})`);
     pruef(await w.page.evaluate(() => window.__ortRufe || 0) === 0, 'Neu laden mit gemerktem Standort: trotzdem neu geortet');
@@ -565,7 +565,7 @@ async function laufe(browser, g) {
     pruef(!f.anfragen.some((a) => a.methode === 'POST'), 'Gehen mit Pause: vor der Wahl im Dialog schon gebucht');
     if (pgOffen) await f.page.click('dialog[open] [data-pg-min="30"]');
     await f.page.waitForSelector('.clock-card[data-status="aus"]');
-    await ortZeile(f.page, /^Standort erfasst \(±25 m\)$/, 'Gehen mit Pause: „Standort erfasst (±25 m)“');
+    await ortZeile(f.page, /^Standort erfasst · bei der Baustelle \(Messgenauigkeit ±25 m\)$/, 'Gehen mit Pause: „Standort erfasst · bei der Baustelle (Messgenauigkeit ±25 m)“');
     const fb = s.db.alle('SELECT id, typ, nachgetragen, lat, lng, genauigkeit FROM buchung WHERE benutzer_id = 6 AND id > ? ORDER BY zeit, id', ma14.id);
     const gehen8 = fb.find((x) => x.typ === 'gehen');
     pruef(fb.map((x) => `${x.typ}:${x.nachgetragen}`).join(',') === 'pause_start:1,pause_ende:1,gehen:0', `Gehen mit Pause: Buchungen ${JSON.stringify(fb)}`);

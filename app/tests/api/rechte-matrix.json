@@ -43,6 +43,7 @@
     "GET /api/baustellen": { "r": "J J J J J", "varianten": [{"query": "?alle=1"}, {"query": "?archiv=1"}, {"query": "?suche=Reisinger"}, {"query": "?auftraggeber=Wohnbau"}, {"query": "?jahr=2026"}], "grund": "4 Stammdaten: alle, gefiltert; € nur mit Recht" },
     "GET /api/baustellen/:id": { "r": "J J J J J", "pfad": "/api/baustellen/{bs}", "grund": "4: MA/Polier aktive bzw. eigene, nie €; Bauleiter wie Büro: alle Baustellen, € mit preise_sehen (13.1, 15.4)" },
     "POST /api/baustellen": { "r": "N N J J J", "body": { "kst": "26-099", "name": "Rechte-Test" }, "grund": "4/8: stammdaten" },
+    "PUT /api/baustellen/:id/lage": { "r": "N E J J J", "pfad": "/api/baustellen/{bs}/lage", "body": { "lat": 47.7333, "lng": 16.1833 }, "grund": "15.40: stammdaten oder Polier der Baustelle (nur Koordinaten)" },
     "PUT /api/baustellen/:id": { "r": "N N J J J", "pfad": "/api/baustellen/{bs}", "body": { "name": "Umbenannt", "version": 1 }, "grund": "4/8: stammdaten" },
     "POST /api/baustellen/:id/phase": { "r": "N N J J J", "pfad": "/api/baustellen/{bs}/phase", "body": { "phase": "pausiert", "version": "{bsVersion}" }, "grund": "12.15: Büro/GF (Bauleiter = Büro, 15.4)" },
     "POST /api/baustellen/:id/fertigmeldung": { "r": "N E N N N", "pfad": "/api/baustellen/{bs}/fertigmeldung", "body": { "notiz": "fertig" }, "grund": "12.15: nur der Polier der Baustelle; Bauleiter = Büro → 403 (13.1, 15.4)" },
