@@ -165,6 +165,28 @@ module.exports = function stammdatenRouten(api, bt) {
     res.json(baustelleJson(db, req.ctx, db.eins('SELECT * FROM baustelle WHERE id = ?', bs.id), { detail: true }));
   });
 
+  /**
+   * API.md 15.40: Lage der Baustelle vor Ort eintragen („Aktuellen Standort übernehmen“) – Recht stammdaten oder der Polier dieser
+   * Baustelle, und zwar nur diese beiden Felder. Ohne version (der Polier kennt sie nicht); sie steigt, damit ein offener
+   * Stammdaten-Dialog im Büro die neue Lage nicht mit der alten überschreibt.
+   */
+  api.put('/baustellen/:id/lage', (req, res) => {
+    const ich = req.ctx.benutzer;
+    const verwaltung = req.ctx.hat('stammdaten');
+    const nein = () => keinZugriff('Die Lage trägt ein, wer das Recht stammdaten hat, oder der Polier der Baustelle.');
+    if (!verwaltung && ich.rolle !== 'polier') throw nein(); // vor Existenz
+    const bs = baustelleAusPfad(db, req.params.id);
+    if (!verwaltung && !baustelleImBereich(ich, bs)) throw nein();
+    const body = v.objekt(req.body);
+    const rund = (x) => Math.round(x * 1e6) / 1e6;
+    const lat = rund(v.zahl(body.lat, 'lat', { min: 45, max: 50 })), lng = rund(v.zahl(body.lng, 'lng', { min: 8, max: 18 }));
+    db.transaktion(() => {
+      db.lauf('UPDATE baustelle SET lat = ?, lng = ?, version = version + 1 WHERE id = ?', lat, lng, bs.id);
+      db.protokolliere({ zeit: jetzt(), benutzerId: ich.id, art: 'stammdaten', objekt: `baustelle:${bs.id}`, alt: { lat: bs.lat, lng: bs.lng }, neu: { lat, lng }, text: `Lage der Baustelle ${bs.kst} eingetragen (aktueller Standort)` });
+    });
+    res.json({ ok: true, lat, lng });
+  });
+
   require('./bauvorhaben')(api, bt, { baustelleJson, sichtbar });
 
   api.put('/baustellen/:id/auftrag', brauche('preise_bearbeiten'), (req, res) => {

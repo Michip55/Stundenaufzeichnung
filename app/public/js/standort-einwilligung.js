@@ -65,10 +65,10 @@ export function standortNachtraegeFertig(maxMs = STANDORT_ABMELDEN_MS) {
 }
 
 const gemerkt = () => { const l = speicher.lies(NACHTRAG, []); return Array.isArray(l) ? l : []; };
-/** Nachtrag am Gerät merken (bleibt ein schon gemerkter, gilt weiter dessen Zeitpunkt) */
-export function nachtragMerken(benutzerId, buchungId) {
+/** Nachtrag am Gerät merken (bleibt ein schon gemerkter, gilt weiter dessen Zeitpunkt). `ziel`: Lage der Baustelle {lat,lng} für die Anzeige (15.40) */
+export function nachtragMerken(benutzerId, buchungId, ziel = null) {
   if (gemerkt().some((x) => x && x.buchungId === buchungId)) return;
-  speicher.setz(NACHTRAG, [...gemerkt(), { buchungId, benutzerId, seit: Date.now() }].slice(-10));
+  speicher.setz(NACHTRAG, [...gemerkt(), { buchungId, benutzerId, seit: Date.now(), ...(ziel ? { ziel } : {}) }].slice(-10));
 }
 /** inzwischen ermittelten Standort zum gemerkten Nachtrag legen (nur wenn er noch gemerkt ist – nicht nach dem Abmelden) */
 export function nachtragStandort(buchungId, standort) {

@@ -45,7 +45,7 @@ export default async function mehr(el, ctx) {
     <section class="card" aria-labelledby="einst-h">
       <div class="card-h pad-h"><h3 id="einst-h">Einstellungen</h3></div>
       ${geraetWahl(geraetArtFuer(u.id), { klasse: 'im-menue', woche: ctx.ich.sitzungArt === 'woche' && geraetArtFuer(u.id) === 'eigen' })}
-      <label class="switch-row" id="standort-zeile"><span><b>Standort beim Stempeln mitsenden</b><small>Freiwillig, nur du selbst schaltest es ein – gilt für dich auf jedem Gerät, bis du es ausschaltest. Nur im Moment des Stempelns, keine laufende Ortung. Das Büro sieht bei deinen Buchungen, ob du bei der Baustelle warst. Ausschalten löscht deine gespeicherten Standorte.</small></span>
+      <label class="switch-row" id="standort-zeile"><span><b>Standort beim Stempeln mitsenden</b><small>Freiwillig, nur du selbst schaltest es ein – gilt für dich auf jedem Gerät, bis du es ausschaltest. Nur im Moment des Stempelns, keine laufende Ortung. Das Büro sieht bei deinen Buchungen, wie weit du von der Baustelle weg warst. Ausschalten löscht deine gespeicherten Standorte.</small></span>
         <input type="checkbox" class="vh" id="opt-standort" ${standort ? 'checked' : ''} ${navigator.geolocation || standort ? '' : 'disabled'}><span class="switch" aria-hidden="true"></span></label>
       <div class="banner warn standort-hinweis" id="standort-hinweis" role="alert" hidden>${ic('alert')}<span></span></div>
       ${ctx.navErlaubt().some((n) => n.id === 'dashboard') ? `<label class="switch-row" id="klassisch-zeile"><span><b>Klassische Übersicht verwenden</b><small>Die bisherige Übersicht mit Kacheln statt der neuen, ruhigen Ansicht. Gilt auf diesem Gerät bis zum Abmelden.</small></span>
@@ -70,7 +70,7 @@ export default async function mehr(el, ctx) {
   $('#opt-standort', el).addEventListener('change', async (e) => {
     const sw = e.target;
     const an = sw.checked;
-    const ortP = an ? ortHolen({ timeout: 15000, maximumAge: 60000, reserveMs: 60000 }) : null; // gleich im Klick: Erlaubnis-Frage des Geräts
+    const ortP = an ? ortHolen({ timeout: 15000, maximumAge: 60000, maxAlter: Infinity, reserveMs: 60000 }) : null; // gleich im Klick: Erlaubnis-Frage des Geräts
     sw.disabled = true;
     try {
       await standortSetzen(ctx, an);

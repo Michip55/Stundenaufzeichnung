@@ -8,7 +8,7 @@ import { einreihen, warteschlange, nachsenden, setzOnline, vorlaeufig, abgelehnt
 import { pauseWaehlen, pausenAuswahl, merkeAuswahl, bisText, pauseFrageBeimGehen } from '../pausen.js';
 import { grussName, schichtStart, fragePauseBeimGehen } from '../pause-gehen.js';
 import { stundenImText } from '../zahl.js';
-import { ortHolen, genauText } from '../standort.js';
+import { ortHolen, lageBeimStempeln } from '../standort.js';
 import { standortEingeschaltet, standortAltEntfernen, nachtragLaeuft, nachtragLaeuftSchon, nachtragErgebnis, nachtragMerken, nachtragStandort, nachtragErledigt, nachtraegeGemerkt } from '../standort-einwilligung.js';
 
 const TYP = {
@@ -55,14 +55,14 @@ function wendeAn(st, b) {
 
 // 15.30: Standort nur im Moment des Stempelns und nur, wenn die Person es selbst eingeschaltet hat (je Person am Server).
 // Die Buchung geht sofort mit der Zeit des Drückens hinaus; die Ortung (bis 15 s) wird danach angehängt.
-const ORT = { timeout: 15000, maximumAge: 60000 };
+const ORT = { timeout: 15000 }; // 15.40: immer frisch (ortHolen: maximumAge 0, alte Position des Geräts wird nicht genommen)
 const ORT_TEXT = {
   laeuft: () => 'Standort wird ermittelt …',
-  ok: (o) => `Standort erfasst${genauText(o.genauigkeit) ? ` (${genauText(o.genauigkeit)})` : ''}${o.offline ? ' – wird mit der Buchung gesendet' : ''}`,
+  ok: (o) => `${o.lage.text}${o.offline ? ' – wird mit der Buchung gesendet' : ''}`,
   fehlt: () => 'Standort nicht verfügbar',
   verweigert: () => 'Standort nicht verfügbar – das Gerät erlaubt BauTag keinen Zugriff (siehe „Mehr“)',
 };
-const ortHtml = (o) => `<p class="cc-standort" id="cc-standort" role="status" aria-live="polite"${o ? ` data-zustand="${o.zustand}"` : ' hidden'}>${o ? `${ic('pin', 'xs')}<span>${esc(ORT_TEXT[o.zustand](o))}</span>` : ''}</p>`;
+const ortHtml = (o) => `<p class="cc-standort" id="cc-standort" role="status" aria-live="polite"${o ? ` data-zustand="${o.zustand}"${o.lage ? ` data-lage="${o.lage.art}"` : ''}` : ' hidden'}>${o ? `${ic('pin', 'xs')}<span>${esc(ORT_TEXT[o.zustand](o))}</span>` : ''}</p>`;
 
 export default async function stempeln(el, ctx) {
   let st = null;
@@ -71,7 +71,7 @@ export default async function stempeln(el, ctx) {
   let wahl = speicher.lies('bt_baustelle');
   let beschaeftigt = false;
   let timer = null;
-  let ort = null; // 15.30: Standort der letzten Stempelung {zustand:'laeuft'|'ok'|'fehlt'|'verweigert', genauigkeit?, offline?}
+  let ort = null; // 15.30: Standort der letzten Stempelung {zustand:'laeuft'|'ok'|'fehlt'|'verweigert', lage?:{art,text}, offline?}
   let ortLauf = 0;
 
   async function lade() {
@@ -88,7 +88,7 @@ export default async function stempeln(el, ctx) {
       }
       speicher.setz('bt_status', { status: s.status, seit: s.seit, baustelleId: s.baustelleId, schichtBeginn: s.schichtBeginn || null, pauseInSchicht: !!s.pauseInSchicht, pauseBis: s.pauseBis || null, pauseDauerMin: s.pauseDauerMin || null, heute: s.heute, tag: fmt.iso() });
       if (Array.isArray(s.pausenAuswahl)) merkeAuswahl(s.pausenAuswahl); // 15.22: Auswahl auch ohne Netz anbieten
-      speicher.setz('bt_baustellen', b.map((x) => ({ id: x.id, kst: x.kst, name: x.name, adresse: x.adresse, status: x.status, intern: istIntern(x) }))); // ohne Beträge
+      speicher.setz('bt_baustellen', b.map((x) => ({ id: x.id, kst: x.kst, name: x.name, adresse: x.adresse, status: x.status, intern: istIntern(x), lat: x.lat ?? null, lng: x.lng ?? null }))); // ohne Beträge; Lage für den Abstand beim Stempeln ohne Netz (15.40)
     } catch (e) {
       if (!e.netz) throw e;
       setzOnline(false);
@@ -202,6 +202,9 @@ export default async function stempeln(el, ctx) {
     const zeit = new Date().toISOString();
     // 15.30: Ortung gleich beim Drücken starten – die Buchung wartet nicht darauf
     const ortP = standortEingeschaltet(ctx) ? ortHolen(ORT) : null;
+    // 15.40: Lage der Baustelle dieser Buchung – für „bei der Baustelle“ bzw. den Abstand in der Anzeige (null = Baustelle unbekannt)
+    const zielBs = bs(baustelleId != null ? baustelleId : st.baustelleId);
+    const ziel = zielBs ? { lat: zielBs.lat ?? null, lng: zielBs.lng ?? null } : null;
     const lauf = ++ortLauf;
     ort = ortP ? { zustand: 'laeuft' } : null;
     const ortZeile = $('#cc-standort', el); if (ortZeile) ortZeile.outerHTML = ortHtml(ort);
@@ -234,7 +237,7 @@ export default async function stempeln(el, ctx) {
     }
     beschaeftigt = false;
     if (ortP) {
-      if (buchungId || nr) standortAnhaengen(ortP, { buchungId, nr, lauf });
+      if (buchungId || nr) standortAnhaengen(ortP, { buchungId, nr, lauf, ziel });
       else if (lauf === ortLauf) ort = null; // nichts gebucht (abgelehnt) – kein Standort
     }
     if (!ctx.aktuell()) return;
@@ -248,9 +251,9 @@ export default async function stempeln(el, ctx) {
    * Warteschlange). Der Nachtrag läuft weiter, wenn die Ansicht wechselt; das Abmelden wartet kurz auf ihn (app.js), und am
    * Gerät gemerkt holt ihn die Stempeluhr nach einem Neuladen nach (nachtraegeFortsetzen). `standort`: schon ermittelt.
    */
-  function standortAnhaengen(ortP, { buchungId, nr, lauf, standort = null }) {
+  function standortAnhaengen(ortP, { buchungId, nr, lauf, standort = null, ziel = null }) {
     const gen = sitzungGeneration();
-    if (buchungId) nachtragMerken(ctx.ich.benutzer.id, buchungId);
+    if (buchungId) nachtragMerken(ctx.ich.benutzer.id, buchungId, ziel);
     return ortAnzeigen(lauf, nachtragLaeuft(buchungId ? `b${buchungId}` : `q${nr}`, (async () => {
       const r = standort ? { standort } : await ortP;
       let neu;
@@ -258,14 +261,14 @@ export default async function stempeln(el, ctx) {
         if (nr) standortZurBuchung(nr, null); else nachtragErledigt(buchungId);
         neu = { zustand: r.fehler === 'verweigert' ? 'verweigert' : 'fehlt' };
       } else if (nr) {
-        neu = standortZurBuchung(nr, r.standort) ? { zustand: 'ok', genauigkeit: r.standort.genauigkeit, offline: true } : { zustand: 'fehlt' };
+        neu = standortZurBuchung(nr, r.standort) ? { zustand: 'ok', lage: lageBeimStempeln(r.standort, ziel), offline: true } : { zustand: 'fehlt' };
       } else {
         nachtragStandort(buchungId, r.standort); // falls die App jetzt geschlossen wird
         neu = { zustand: 'fehlt' };
         let behalten = false;
         for (let versuch = 0; versuch < 3 && gen === sitzungGeneration(); versuch++) {
           // vorAbmelden: geht noch unter der Sitzung der Person hinaus, auch wenn sie gerade abmeldet (das Abmelden wartet darauf)
-          try { await post(`/zeit/stempeln/${buchungId}/standort`, { standort: r.standort }, { vorAbmelden: true }); neu = { zustand: 'ok', genauigkeit: r.standort.genauigkeit }; break; }
+          try { await post(`/zeit/stempeln/${buchungId}/standort`, { standort: r.standort }, { vorAbmelden: true }); neu = { zustand: 'ok', lage: lageBeimStempeln(r.standort, ziel) }; break; }
           catch (e) { if (!vorlaeufig(e)) break; behalten = versuch === 2; if (!behalten) await new Promise((w) => setTimeout(w, 4000)); }
         }
         if (!behalten) nachtragErledigt(buchungId); // ohne Netz: gemerkt lassen, die Stempeluhr versucht es später noch einmal
@@ -299,7 +302,7 @@ export default async function stempeln(el, ctx) {
     for (const x of offen) {
       if (!x.standort) { nachtragErledigt(x.buchungId); continue; }
       ort = { zustand: 'laeuft' };
-      standortAnhaengen(null, { buchungId: x.buchungId, lauf: ++ortLauf, standort: x.standort });
+      standortAnhaengen(null, { buchungId: x.buchungId, lauf: ++ortLauf, standort: x.standort, ziel: x.ziel || null });
     }
   }
 
