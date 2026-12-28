@@ -83,42 +83,42 @@ export const FRISCH_MS = 10000;
  * Einmalige Ortung (nur beim Aufruf – keine laufende Ortung). Ergebnis `{standort:{lat,lng,genauigkeit}}` oder
  * `{fehler:'verweigert'|'zeit'|'aus'|'fehlt'}` (verweigert = das Gerät erlaubt keinen Zugriff; fehlt = keine Ortung im Browser).
  * 15.40: immer eine frische Position (`maximumAge` 0). Liefert das Gerät trotzdem eine gemerkte alte (Zeitstempel älter als
- * `maxAlter`), wird bis zum Ende von `timeout` neu gefragt; bleibt es bei derselben → `zeit` (lieber kein Standort als ein
- * alter). Ein neuerer Zeitstempel gilt auch dann, wenn die Uhr des Geräts falsch geht. `maxAlter: Infinity` prüft nicht.
+ * `maxAlter`), wird höchstens noch `timeout` lang auf die erste neuere gewartet (`watchPosition`, danach sofort beendet – neu
+ * zu fragen würde die Ortung am iPhone jedes Mal von vorn beginnen); kommt keine → `zeit` (lieber kein Standort als ein alter).
+ * Ein neuerer Zeitstempel gilt auch dann, wenn die Uhr des Geräts falsch geht. `maxAlter: Infinity` prüft nicht.
  * `reserveMs`: Sicherheitsnetz, falls der Browser nie antwortet (z. B. die Erlaubnis-Frage bleibt offen).
  */
-export function ortHolen({ timeout = 15000, maximumAge = 0, maxAlter = FRISCH_MS, reserveMs = 20000, wartenMs = 1000 } = {}) {
+export function ortHolen({ timeout = 15000, maximumAge = 0, maxAlter = FRISCH_MS, reserveMs = 20000 } = {}) {
   const g = typeof navigator !== 'undefined' && navigator.geolocation;
   if (!g) return Promise.resolve({ fehler: 'fehlt' });
   return new Promise((fertig) => {
     let erledigt = false;
-    let t = null;
-    let alt = null; // Zeitstempel der ersten, zu alten Position
-    let ablauf = null; // ab der ersten Antwort (danach ist keine Erlaubnis-Frage mehr offen)
+    let t = null, t2 = null;
+    let wache = null; // watchPosition, nur solange auf eine neuere Position gewartet wird
     const start = Date.now();
-    const ende = (x) => { if (erledigt) return; erledigt = true; clearTimeout(t); fertig(x); };
+    const optionen = { enableHighAccuracy: true, timeout, maximumAge };
+    const wacheAus = () => { if (wache !== null) { g.clearWatch(wache); wache = null; } };
+    const ende = (x) => { if (erledigt) return; erledigt = true; clearTimeout(t); clearTimeout(t2); wacheAus(); fertig(x); };
+    const nehmen = (p) => ende({ standort: { lat: p.coords.latitude, lng: p.coords.longitude, genauigkeit: Math.min(100000, Math.max(0, Math.round(Number(p.coords.accuracy) || 0))) } });
+    const fehlschlag = (e) => ende({ fehler: e && e.code === 1 ? 'verweigert' : e && e.code === 3 ? 'zeit' : 'aus' });
+    const alt = (p) => { const z = Number(p.timestamp); return Number.isFinite(z) && z > 0 && z < start - maxAlter ? z : null; };
     t = setTimeout(() => ende({ fehler: 'zeit' }), timeout + reserveMs);
-    const frage = (rest) => {
-      if (erledigt) return;
-      try {
-        g.getCurrentPosition(
-          (p) => {
-            const ts = Number(p.timestamp);
-            if (Number.isFinite(ts) && ts > 0 && ts < start - maxAlter && (alt === null || ts <= alt)) {
-              alt = ts;
-              if (ablauf === null) ablauf = Date.now() + timeout;
-              const noch = ablauf - Date.now() - wartenMs;
-              if (noch <= 0) ende({ fehler: 'zeit' }); else setTimeout(() => frage(noch), wartenMs);
-              return;
-            }
-            ende({ standort: { lat: p.coords.latitude, lng: p.coords.longitude, genauigkeit: Math.min(100000, Math.max(0, Math.round(Number(p.coords.accuracy) || 0))) } });
-          },
-          (e) => ende({ fehler: e && e.code === 1 ? 'verweigert' : e && e.code === 3 ? 'zeit' : 'aus' }),
-          { enableHighAccuracy: true, timeout: rest, maximumAge },
-        );
-      } catch (e) { ende({ fehler: 'aus' }); }
-    };
-    frage(timeout);
+    try {
+      g.getCurrentPosition((p) => {
+        const erste = alt(p);
+        if (erste === null) { nehmen(p); return; }
+        if (erledigt) return;
+        t2 = setTimeout(() => ende({ fehler: 'zeit' }), timeout);
+        try {
+          const id = g.watchPosition(
+            (n) => { const z = alt(n); if (z === null || z > erste) nehmen(n); },
+            (e) => { if (e && e.code === 1) fehlschlag(e); }, // vorübergehend ohne Empfang: bis zum Ablauf weiter warten
+            optionen,
+          );
+          if (erledigt) g.clearWatch(id); else wache = id;
+        } catch (e) { ende({ fehler: 'aus' }); }
+      }, fehlschlag, optionen);
+    } catch (e) { ende({ fehler: 'aus' }); }
   });
 }
 

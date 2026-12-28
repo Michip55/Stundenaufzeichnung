@@ -1390,10 +1390,11 @@ button.ue-row[aria-expanded="true"] .ue-auf { transform: rotate(180deg); } .ue-a
 .cc-standort[data-zustand="ok"][data-lage="bei"] { color: var(--green); } .cc-standort[data-lage="weg"], .cc-standort[data-lage="ungenau"] { color: var(--amber); } .cc-standort[data-zustand="fehlt"], .cc-standort[data-zustand="verweigert"] { color: var(--amber); }
 .korr-ort { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 2px; } .korr-ort .ic { width: 13px; height: 13px; } .korr-ort[data-lage="bei"] { color: var(--green); } .korr-ort[data-lage="weg"], .korr-ort[data-lage="ungenau"] { color: var(--amber); }
 /* 15.40: Lage der Baustelle – Knopf unter den Koordinaten, am Handy/Tablet als ganze Tippfläche */
-[data-koordinaten] a { color: var(--blue); text-decoration: underline; margin-left: 4px; } [data-koordinaten] .btn { display: flex; margin-top: 8px; min-height: 44px; } #bs-lage .btn { margin-top: 10px; } #bs-lage-info { display: block; margin-top: 6px; }
+[data-koordinaten] a { color: var(--blue); text-decoration: underline; display: inline-block; padding: 12px 10px; margin: -12px -10px -12px -4px; } [data-koordinaten] .btn { display: flex; margin: 10px 0 0 auto; height: auto; min-height: 44px; }
+@media (max-width: 719px) { .def-list > div:has(> [data-koordinaten]) { flex-wrap: wrap; row-gap: 6px; } .def-list > div > [data-koordinaten] { flex: 1 1 auto; } [data-koordinaten] .btn { width: 100%; margin-top: 14px; } .def-list > div > dd[data-koordinaten]:has(.btn) { flex-basis: 100%; } } #bs-lage .btn { margin-top: 10px; } #bs-lage-info { display: block; margin-top: 6px; }
 .korr-ort a { color: var(--blue); text-decoration: underline; }
 @media (max-width: 719px) { /* 15.40: Text mit Abstand und Genauigkeit über die ganze Breite, Knöpfe darunter */
-  .plain.rows > li[data-buchung]:has(.korr-ort) { flex-wrap: wrap; row-gap: 6px; } .plain.rows > li[data-buchung]:has(.korr-ort) > .grow { flex: 1 1 calc(100% - 80px); } .plain.rows > li[data-buchung]:has(.korr-ort) > .grow + * { margin-left: auto; }
+  .plain.rows > li[data-buchung]:has(> .grow > small:not(:empty)) { flex-wrap: wrap; row-gap: 6px; } .plain.rows > li[data-buchung]:has(> .grow > small:not(:empty)) > .grow { flex: 1 1 calc(100% - 80px); } .plain.rows > li[data-buchung]:has(> .grow > small:not(:empty)) > .grow + * { margin-left: auto; }
   .korr-ort { display: block; } .korr-ort .ic { vertical-align: -2px; margin-right: 4px; }
 }
 /* Prüfbefund n8-g (Bild 07/14): die Personen-Auswahl ist am PC breit genug für „Name (eigene Zeiten)“ */

@@ -39,7 +39,13 @@ async function laufe(browser, g) {
       await ctx.addInitScript(() => {
         window.__pos = []; window.__opt = [];
         const start = Date.now();
-        const geo = { getCurrentPosition(ok, nein, o) { window.__opt.push(o); const p = window.__pos.length > 1 ? window.__pos.shift() : window.__pos[0]; setTimeout(() => (p ? ok({ coords: { latitude: p.lat, longitude: p.lng, accuracy: p.acc }, timestamp: p.alter ? start - p.alter : Date.now() }) : nein({ code: 2 })), 20); } };
+        window.__wachen = 0;
+        const antwort = (ok, nein) => { const p = window.__pos.length > 1 ? window.__pos.shift() : window.__pos[0]; if (p) ok({ coords: { latitude: p.lat, longitude: p.lng, accuracy: p.acc }, timestamp: p.alter ? start - p.alter : Date.now() }); else nein({ code: 2 }); };
+        const geo = {
+          getCurrentPosition(ok, nein, o) { window.__opt.push(o); setTimeout(() => antwort(ok, nein), 20); },
+          watchPosition(ok, nein) { window.__wachen++; return setInterval(() => antwort(ok, nein), 500); }, // meldet weiter, bis clearWatch
+          clearWatch(id) { window.__wachen--; clearInterval(id); },
+        };
         Object.defineProperty(Navigator.prototype, 'geolocation', { configurable: true, get: () => geo });
       });
       const page = await ctx.newPage();
@@ -102,26 +108,47 @@ async function laufe(browser, g) {
     await m.zeile('Standort nur ungenau erfasst (Messgenauigkeit ±800 m)', 'ungenau', 'grobe Messung');
     const b3 = letzte(U.mitarbeiter);
 
+    // Stempeluhr bleibt offen, der Polier bucht inzwischen über die Kolonne auf eine andere Baustelle: der Abstand gilt der
+    // Baustelle der Buchung (Antwort des Servers), nicht der zuletzt geladenen
+    const pol = await s.login(U.polier);
+    const kolonne = async (bsId) => { const r = await pol.post('/zeit/kolonne', { typ: 'wechsel', baustelleId: bsId, benutzerIds: [U.mitarbeiter] }); pruef(r.status === 200 && r.daten.ergebnisse[0].ok, `Vorbedingung Kolonne: ${JSON.stringify(r.daten)}`); s.uhr.plus(1); };
+    const vorher = s.db.eins('SELECT polier_id FROM baustelle WHERE id = ?', BS.ternitz).polier_id;
+    s.db.lauf('UPDATE baustelle SET lat = ?, lng = ?, polier_id = ? WHERE id = ?', nord(11000), PITTEN.lng, U.polier, BS.ternitz); // beide Baustellen gehören zu seiner Partie
+    await kolonne(BS.ternitz);
+    await m.pos(punkt(11030, 12));
+    await stempel('pause_start', 'pause');
+    await m.zeile('Standort erfasst · bei der Baustelle (Messgenauigkeit ±12 m)', 'bei', 'Polier hat inzwischen gewechselt');
+    await stempel('pause_ende', 'arbeit');
+    await m.zeile('Standort erfasst · bei der Baustelle (Messgenauigkeit ±12 m)', 'bei', 'Pause Ende auf der neuen Baustelle');
+    await kolonne(BS.pitten);
+    s.db.lauf('UPDATE baustelle SET polier_id = ? WHERE id = ?', vorher, BS.ternitz);
+
     /* ---- 2) alte Position des Geräts ---- */
     await m.pos(punkt(9000, 15, 55000), punkt(9000, 15, 55000), punkt(40, 18));
     await stempel('pause_start', 'pause');
     await m.zeile('Standort erfasst · bei der Baustelle (Messgenauigkeit ±18 m)', 'bei', 'zuerst alte, dann neue Position');
     pruef(Math.abs(letzte(U.mitarbeiter).lat - nord(40)) < 1e-6, `alte Position gespeichert (${JSON.stringify(letzte(U.mitarbeiter))})`);
     await m.pos(punkt(9000, 15, 55000));
+    pruef(await p.evaluate(() => window.__wachen) === 0, 'Ortung läuft nach der frischen Position weiter');
     await stempel('pause_ende', 'arbeit');
     pruef((await p.locator('#cc-standort').getAttribute('data-zustand')) === 'laeuft', 'nur alte Position: Anzeige nicht „wird ermittelt“');
     await p.clock.runFor(17000);
     try { await p.waitForSelector('#cc-standort[data-zustand="fehlt"]'); } catch (e) { /* unten geprüft */ }
     pruef(await m.text('#cc-standort') === 'Standort nicht verfügbar', `nur alte Position: Anzeige „${await m.text('#cc-standort')}“`);
     pruef(letzte(U.mitarbeiter).typ === 'pause_ende' && letzte(U.mitarbeiter).lat === null, 'nur alte Position: trotzdem gespeichert');
+    pruef(await p.evaluate(() => window.__wachen) === 0, 'Ortung läuft nach dem Zeitlimit weiter');
     // ohne Netz: der Abstand kommt aus der gemerkten Lage
     await m.pos(punkt(2000, 10));
     await m.ctx.setOffline(true);
     await stempel('pause_start', 'pause');
     await m.zeile('Standort erfasst · ca. 2,0 km von der Baustelle (Messgenauigkeit ±10 m) – wird mit der Buchung gesendet', 'weg', 'ohne Netz');
     await m.layout('Stempeluhr ohne Netz');
-    // Beim Gerät ohne Netz neu geladen wird hier nicht – nur die Quelle geprüft
     pruef((await p.evaluate((id) => JSON.parse(localStorage.getItem('bt_baustellen')).find((x) => x.id === id), BS.pitten)).lat === PITTEN.lat, 'ohne Netz: Lage der Baustelle nicht am Gerät gemerkt');
+    // Baustellen noch aus der Vorversion gemerkt (ohne Lage-Felder): kein falsches „Lage nicht eingetragen“
+    await p.evaluate(() => localStorage.setItem('bt_baustellen', JSON.stringify(JSON.parse(localStorage.getItem('bt_baustellen')).map(({ lat, lng, ...x }) => x)))); // eslint-disable-line no-unused-vars
+    await m.geh('#/mehr'); await m.geh('#/stempeln');
+    await stempel('pause_ende', 'arbeit');
+    await m.zeile('Standort erfasst (Messgenauigkeit ±10 m) – wird mit der Buchung gesendet', 'ohne', 'ohne Netz, Lage unbekannt');
     await m.ctx.setOffline(false);
     // Mitarbeiter: kein Zugang zur Baustelle, also auch kein Knopf
     await m.geh('#/mehr');
@@ -151,6 +178,13 @@ async function laufe(browser, g) {
       pruef(ist === soll && await z.getAttribute('data-lage') === lage, `Büro: „${ist}“ statt „${soll}“`);
     }
     await b.page.locator(`#k-liste [data-buchung="${b2.id}"]`).scrollIntoViewIfNeeded();
+    // kein zerbrochenes Wort wie „We-chsel“: das erste Wort jeder Zeile steht in einer Zeile (auch ohne Standort)
+    const bruch = await b.page.evaluate(() => [...document.querySelectorAll('li[data-buchung] .grow')].map((e) => {
+      const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode()) && !n.textContent.trim());
+      const t = n.textContent, i = t.search(/\S/), r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + t.slice(i).split(/\s/)[0].length);
+      return { wort: r.toString(), zeilen: new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size };
+    }));
+    pruef(bruch.some((x) => /wechsel/i.test(x.wort)) && bruch.every((x) => x.zeilen === 1), `Büro: Wort zerbrochen ${JSON.stringify(bruch.filter((x) => x.zeilen !== 1))} (${bruch.length} Zeilen)`);
     await b.layout('Korrektur'); await b.foto('buero');
 
     /* ---- 3) Lage der Baustelle ---- */
@@ -163,7 +197,21 @@ async function laufe(browser, g) {
     await q.geh(`#/baustelle/${eigene}`);
     const knopf = q.page.locator('[data-akt="lage"]');
     pruef(await knopf.count() === 1 && await q.page.locator('[data-akt="stamm"]').count() === 0, 'Polier: Knopf „Aktuellen Standort übernehmen“ fehlt (oder „Bearbeiten“ sichtbar)');
-    if (g.mobil) { const h = (await knopf.boundingBox()).height; pruef(h >= 44, `Polier: Knopf nur ${h} px hoch`); }
+    // Knopf und „Karte“: Text ganz im Knopf, nichts überdeckt, Tippfläche ≥ 44 px – auch am schmalen Handy
+    const lesbar = async (was) => {
+      await knopf.scrollIntoViewIfNeeded();
+      const r = await q.page.evaluate(() => {
+        const k = document.querySelector('[data-akt="lage"]'), a = document.querySelector('[data-lage-karte]'), b = k.getBoundingClientRect(), x = a.getBoundingClientRect();
+        const t = document.createRange(); t.selectNodeContents(k); const i = t.getBoundingClientRect();
+        const oben = document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2), tx = document.createRange(); tx.selectNodeContents(a); const ax = tx.getBoundingClientRect();
+        return { h: b.height, karteH: x.height, raus: Math.max(b.top - i.top, i.bottom - b.bottom, b.left - i.left, i.right - b.right), karteFrei: oben === a && ax.bottom <= b.top, wort: k.textContent.trim() };
+      });
+      pruef(r.raus <= 0 && r.karteFrei && r.wort === 'Aktuellen Standort übernehmen', `${was}: Knopf/Karte überdeckt oder Text ragt heraus (${JSON.stringify(r)})`);
+      if (g.mobil) pruef(r.h >= 44 && r.karteH >= 40, `${was}: Tippfläche zu klein (${JSON.stringify(r)})`);
+    };
+    await lesbar('Polier');
+    if (g.name === 'handy') { await q.page.setViewportSize({ width: 360, height: 740 }); await q.page.waitForTimeout(150); await lesbar('Polier 360 px'); await q.layout('Baustelle 360 px'); await q.foto('polier-360'); await q.page.setViewportSize({ width: g.width, height: g.height }); }
+    await q.foto('polier-knopf');
     await q.pos(punkt(400, 350));
     await knopf.click();
     await q.page.waitForSelector('.toast:has-text("zu ungenau (±350 m)")').then(() => pruef(true, ''), () => pruef(false, 'Polier: grobe Messung nicht abgelehnt'));
@@ -191,7 +239,8 @@ async function laufe(browser, g) {
       await b.geh(`#/baustelle/${id}`);
       await b.page.click('[data-akt="stamm"]');
       await b.page.waitForSelector('dialog[open] #bs-lage');
-      pruef(await b.page.locator('#bs-lage').isVisible() && (await b.text('#bs-lage legend')) === 'Lage (für Wetter und Standort)', `Büro: Feld „Lage“ fehlt (${id})`);
+      pruef(await b.page.locator('#bs-lage').isVisible() && (await b.text('#bs-lage legend')) === (id === intern ? 'Lage (für den Standort beim Stempeln)' : 'Lage (für Wetter und Standort)'), `Büro: Feld „Lage“ fehlt (${id})`);
+      pruef((await b.text('#bs-lage')).includes('das Wetter') === (id !== intern), `Büro: Text zum Wetter falsch (${id})`);
       await b.pos(punkt(m2, 9));
       await b.page.click('#bs-lage-hier');
       await b.page.waitForSelector('#bs-lage-info:has-text("Übernommen (Genauigkeit ±9 m)")');

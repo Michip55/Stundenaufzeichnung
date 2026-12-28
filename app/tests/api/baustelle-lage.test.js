@@ -41,3 +41,29 @@ test('15.40 Lage der Baustelle eintragen', async (t) => {
   assert.equal(bs(eigene).version, v);
   assert.ok(BS.pitten);
 });
+
+test('15.40 Standort nachreichen: Antwort nennt die Lage der Baustelle, auf die wirklich gebucht wurde', async (t) => {
+  const s = await starte();
+  t.after(() => s.stop());
+  s.db.lauf('DELETE FROM buchung WHERE benutzer_id = ? AND zeit >= ?', U.mitarbeiter, '2026-11-11');
+  s.db.lauf('UPDATE baustelle SET lat = 47.7333, lng = 16.1833 WHERE id = ?', BS.pitten);
+  s.db.lauf('UPDATE baustelle SET lat = 47.7167, lng = 16.0333 WHERE id = ?', BS.ternitz);
+  s.db.lauf('UPDATE baustelle SET lat = NULL, lng = NULL WHERE id = ?', BS.kogler);
+  s.db.lauf('UPDATE baustelle SET polier_id = ? WHERE id IN (?, ?, ?)', U.polier, BS.pitten, BS.ternitz, BS.kogler); // alle in seiner Partie
+  const ma = await s.login(U.mitarbeiter), pol = await s.login(U.polier);
+  assert.equal((await ma.put('/auth/standort', { an: true })).status, 200);
+  const P = { lat: 47.71, lng: 16.03, genauigkeit: 12 };
+  const stempeln = async (body) => {
+    const r = await ma.post('/zeit/stempeln', body); assert.equal(r.status, 200, JSON.stringify(r.daten));
+    const n = await ma.post(`/zeit/stempeln/${r.daten.buchungId}/standort`, { standort: P }); assert.equal(n.status, 200, JSON.stringify(n.daten));
+    s.uhr.plus(1); return n.daten;
+  };
+  const wechsel = async (id) => { const r = await pol.post('/zeit/kolonne', { typ: 'wechsel', baustelleId: id, benutzerIds: [U.mitarbeiter] }); assert.ok(r.daten.ergebnisse[0].ok, JSON.stringify(r.daten)); s.uhr.plus(1); };
+  const k = await stempeln({ typ: 'kommen', baustelleId: BS.pitten });
+  assert.deepEqual(k.baustelle, { lat: 47.7333, lng: 16.1833 }); assert.deepEqual(k.standort, P);
+  await wechsel(BS.ternitz);
+  assert.deepEqual((await stempeln({ typ: 'pause_start' })).baustelle, { lat: 47.7167, lng: 16.0333 });
+  await stempeln({ typ: 'pause_ende' });
+  await wechsel(BS.kogler);
+  assert.deepEqual((await stempeln({ typ: 'gehen' })).baustelle, { lat: null, lng: null });
+});

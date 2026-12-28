@@ -28,6 +28,8 @@ async function lageMessen() {
   if (s.lat < 45 || s.lat > 50 || s.lng < 8 || s.lng > 18) return { fehler: 'Der gemessene Standort liegt nicht in Österreich.' };
   return { lat: Number(s.lat.toFixed(6)), lng: Number(s.lng.toFixed(6)), genauigkeit: s.genauigkeit };
 }
+const lageTitel = (intern) => (intern ? 'Lage (für den Standort beim Stempeln)' : 'Lage (für Wetter und Standort)');
+const lageZweck = (intern) => (intern ? 'Danach richtet sich der Abstand beim Stempeln.' : 'Danach richten sich das Wetter und der Abstand beim Stempeln.');
 const gradText = (x) => String(x).replace('.', ',');
 function stammDialog(ctx, leute, b) {
   const wahl = (feld, rollen) => `<select class="input lg" name="${feld}"><option value="">– niemand –</option>${leute.filter((m) => rollen.includes(m.rolle) && m.aktiv !== false && m.aktiv !== 0).map((m) => `<option value="${m.id}" ${b && b[feld] === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>`;
@@ -40,10 +42,10 @@ function stammDialog(ctx, leute, b) {
     <label class="field full"><span class="field-label">Adresse der Baustelle</span><input class="input lg" name="adresse" maxlength="160" value="${esc((b && b.adresse) || '')}"></label>
     <label class="field" data-nur-bs><span class="field-label">Polier</span>${wahl('polierId', ['polier'])}</label>
     <label class="field" data-nur-bs><span class="field-label">Bauleiter</span>${wahl('bauleiterId', ['bauleiter', 'gf'])}</label>
-    <fieldset class="field full" id="bs-lage"><legend class="field-label">Lage (für Wetter und Standort)</legend><div class="form-grid">
+    <fieldset class="field full" id="bs-lage"><legend class="field-label" data-lage-titel>Lage (für Wetter und Standort)</legend><div class="form-grid">
       <label class="field"><span class="field-label">Breitengrad (lat)</span><input class="input lg num" name="lat" inputmode="decimal" value="${b && b.lat != null ? String(b.lat).replace('.', ',') : ''}" placeholder="z. B. 47,7333"></label>
       <label class="field"><span class="field-label">Längengrad (lng)</span><input class="input lg num" name="lng" inputmode="decimal" value="${b && b.lng != null ? String(b.lng).replace('.', ',') : ''}" placeholder="z. B. 16,1500"></label></div>
-      <small class="muted">Dezimalgrad, z. B. aus der Karte am Handy (Punkt lange drücken). Danach richten sich das Wetter und der Abstand beim Stempeln. Leer = beides nicht möglich.</small>
+      <small class="muted">Dezimalgrad, z. B. aus der Karte am Handy (Punkt lange drücken). <span data-lage-text></span></small>
       <button type="button" class="btn ghost" id="bs-lage-hier">${ic('pin')}Aktuellen Standort übernehmen</button><small class="muted" id="bs-lage-info" role="status">Nur, wenn Sie gerade auf der Baustelle stehen.</small></fieldset>
     <label class="field full" data-nur-bs><span class="field-label">E-Mail des Auftraggebers (für den Bautagesbericht)</span><input class="input lg" name="agEmail" maxlength="300" value="${esc((b && b.agEmail) || '')}" placeholder="name@auftraggeber.at, weitere mit Komma"></label>
     <label class="switch-row flat full" data-nur-bs><span><b>Unterschriebene Berichte automatisch senden</b><small>Als PDF ohne Preise – nur wenn der E-Mail-Versand eingerichtet ist.</small></span><input type="checkbox" class="vh" name="berichtMail" ${!b || b.berichtMail !== false ? 'checked' : ''}><span class="switch" aria-hidden="true"></span></label>
@@ -51,7 +53,8 @@ function stammDialog(ctx, leute, b) {
     fuss: '<button class="btn ghost" type="button" data-zu>Abbrechen</button><button class="btn primary" type="submit" form="bsf">Speichern</button>' });
   // 12.25: bei einer internen Kostenstelle entfallen die Felder des Bauvorhabens
   const internFeld = $('[name="intern"]', d.el);
-  const artZeigen = () => { const i = internFeld.checked; $$('[data-nur-bs]', d.el).forEach((x) => { x.hidden = i; }); $('[data-name-label]', d.el).textContent = i ? 'Bezeichnung' : 'Bauvorhaben / Name'; d.el.querySelector('[name="kst"]').placeholder = i ? 'z. B. 90-010' : 'z. B. 26-050'; };
+  const artZeigen = () => { const i = internFeld.checked; $$('[data-nur-bs]', d.el).forEach((x) => { x.hidden = i; }); $('[data-name-label]', d.el).textContent = i ? 'Bezeichnung' : 'Bauvorhaben / Name'; d.el.querySelector('[name="kst"]').placeholder = i ? 'z. B. 90-010' : 'z. B. 26-050';
+    $('[data-lage-titel]', d.el).textContent = lageTitel(i); $('[data-lage-text]', d.el).textContent = `${lageZweck(i)} Leer = ${i ? 'kein Abstand' : 'kein Wetter und kein Abstand'}.`; }; // intern: kein Wetter (12.25)
   internFeld.addEventListener('change', artZeigen); artZeigen();
   $('#bs-lage-hier', d.el).addEventListener('click', async (e) => {
     const k = e.currentTarget, info = $('#bs-lage-info', d.el);
@@ -169,7 +172,7 @@ export async function baustelle(el, ctx) {
     <div class="two-col">
       <section class="card" aria-labelledby="h-stamm">
         <div class="card-h pad-h"><h3 id="h-stamm">Stammdaten</h3>${darfStamm ? `<button type="button" class="btn ghost sm" data-akt="stamm">${ic('edit')}Bearbeiten</button>` : ''}</div>
-        <dl class="def-list"><div><dt>Kostenstelle</dt><dd>${esc(b.kst || '–')}</dd></div><div><dt>Bauvorhaben</dt><dd>${esc(b.name || '–')}</dd></div><div><dt>Auftraggeber</dt><dd>${esc(b.auftraggeber || '–')}</dd></div><div><dt>Adresse</dt><dd>${esc(b.adresse || '–')}</dd></div><div><dt>Polier</dt><dd>${esc(b.polierName || name(b.polierId))}</dd></div><div><dt>Bauleiter</dt><dd>${esc(b.bauleiterName || name(b.bauleiterId))}</dd></div><div><dt>Lage (Wetter und Standort)</dt><dd data-koordinaten>${b.lat != null && b.lng != null ? `${String(b.lat).replace('.', ',')} / ${String(b.lng).replace('.', ',')}` : 'nicht eingetragen'}${b.lat != null && b.lng != null ? ` <a href="${esc(kartenLink({ lat: Number(b.lat), lng: Number(b.lng) }))}" target="_blank" rel="noopener noreferrer" data-lage-karte>Karte</a>` : ''}${darfLage ? `<button type="button" class="btn ghost sm" data-akt="lage">${ic('pin')}Aktuellen Standort übernehmen</button>` : ''}</dd></div>${'agEmail' in b ? `<div><dt>Bericht per E-Mail an</dt><dd>${esc(b.agEmail || '–')}${b.agEmail && b.berichtMail === false ? ' (automatischer Versand aus)' : ''}</dd></div>` : ''}</dl>
+        <dl class="def-list"><div><dt>Kostenstelle</dt><dd>${esc(b.kst || '–')}</dd></div><div><dt>Bauvorhaben</dt><dd>${esc(b.name || '–')}</dd></div><div><dt>Auftraggeber</dt><dd>${esc(b.auftraggeber || '–')}</dd></div><div><dt>Adresse</dt><dd>${esc(b.adresse || '–')}</dd></div><div><dt>Polier</dt><dd>${esc(b.polierName || name(b.polierId))}</dd></div><div><dt>Bauleiter</dt><dd>${esc(b.bauleiterName || name(b.bauleiterId))}</dd></div><div><dt>${intern ? 'Lage' : 'Lage (Wetter und Standort)'}</dt><dd data-koordinaten>${b.lat != null && b.lng != null ? `${String(b.lat).replace('.', ',')} / ${String(b.lng).replace('.', ',')}` : 'nicht eingetragen'}${b.lat != null && b.lng != null ? ` <a href="${esc(kartenLink({ lat: Number(b.lat), lng: Number(b.lng) }))}" target="_blank" rel="noopener noreferrer" data-lage-karte>Karte</a>` : ''}${darfLage ? `<button type="button" class="btn ghost sm" data-akt="lage">${ic('pin')}Aktuellen Standort übernehmen</button>` : ''}</dd></div>${'agEmail' in b ? `<div><dt>Bericht per E-Mail an</dt><dd>${esc(b.agEmail || '–')}${b.agEmail && b.berichtMail === false ? ' (automatischer Versand aus)' : ''}</dd></div>` : ''}</dl>
         <div class="card-actions">${intern ? '' : `<a class="btn ghost sm" href="#/berichte?baustelleId=${id}">${ic('clipboard')}Bautagesberichte</a>`}${kalk ? `<a class="btn ghost sm" href="#/kalkulation/${id}">${ic('chart')}Nachkalkulation</a>` : ''}</div>
       </section>
       ${zeigAuftrag ? `<section class="card" aria-labelledby="h-auf">
@@ -216,7 +219,7 @@ export async function baustelle(el, ctx) {
       a.disabled = false; a.innerHTML = vorher;
       if (r.fehler) { toast(r.fehler, 'warn'); return; }
       const m = b.lat != null && b.lng != null ? entfernungM(r, { lat: Number(b.lat), lng: Number(b.lng) }) : null;
-      if (!(await bestaetigen('Lage der Baustelle speichern?', `Nur speichern, wenn dieses Gerät gerade auf der Baustelle „${b.name}“ ist. Gemessen mit einer Genauigkeit von ${genauText(r.genauigkeit)}.${m !== null ? ` Die bisher eingetragene Lage ist ${entfernungText(m)} entfernt und wird ersetzt.` : ''} Danach richten sich das Wetter und der Abstand beim Stempeln.`, 'Speichern'))) return;
+      if (!(await bestaetigen('Lage der Baustelle speichern?', `Nur speichern, wenn dieses Gerät gerade auf der Baustelle „${b.name}“ ist. Gemessen mit einer Genauigkeit von ${genauText(r.genauigkeit)}.${m !== null ? ` Die bisher eingetragene Lage ist ${entfernungText(m)} entfernt und wird ersetzt.` : ''} ${lageZweck(intern)}`, 'Speichern'))) return;
       try { await put(`/baustellen/${id}/lage`, { lat: r.lat, lng: r.lng }); toast('Lage der Baustelle gespeichert.'); if (ctx.aktuell()) ctx.neuLaden(); } catch (x) { toast(x.message, 'warn'); }
       return;
     }

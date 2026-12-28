@@ -322,7 +322,7 @@ module.exports = function zeitRouten(api, bt) {
   api.post('/zeit/stempeln/:id/standort', brauche('zeit_eigen'), (req, res) => {
     const id = v.pfadId(req.params.id, 'Buchungs-ID');
     const ich = req.ctx.benutzer.id;
-    const b = db.eins('SELECT id, benutzer_id, erfasst_von, quelle, erfasst, lat, nachgetragen FROM buchung WHERE id = ?', id);
+    const b = db.eins('SELECT id, benutzer_id, erfasst_von, quelle, erfasst, lat, nachgetragen, baustelle_id FROM buchung WHERE id = ?', id);
     if (!b || b.benutzer_id !== ich || b.erfasst_von !== ich || !['app', 'offline'].includes(b.quelle)) throw nichtGefunden('Buchung nicht gefunden – ein Standort lässt sich nur an die eigene, gerade gestempelte Buchung anhängen.');
     const geo = standortAus(v.objekt(req.body).standort);
     if (!standortEingewilligt(db, ich)) throw konflikt('„Standort beim Stempeln mitsenden“ ist ausgeschaltet – es wird kein Standort gespeichert.');
@@ -334,7 +334,9 @@ module.exports = function zeitRouten(api, bt) {
     if (!(alter <= STANDORT_NACH_MS)) throw konflikt('Ein Standort lässt sich nur in den ersten 10 Minuten nach dem Stempeln anhängen.');
     const r = db.lauf('UPDATE buchung SET lat = ?, lng = ?, genauigkeit = ? WHERE id = ? AND lat IS NULL', geo.lat, geo.lng, geo.genauigkeit, id);
     if (!r.changes) throw konflikt('Für diese Buchung ist schon ein Standort gespeichert – er wird nicht überschrieben.');
-    res.json({ ok: true, buchungId: id, standort: geo });
+    // 15.40: Lage der Baustelle, auf die wirklich gebucht wurde (der Polier kann inzwischen gewechselt haben) – für den Abstand in der Stempeluhr
+    const bs = b.baustelle_id != null ? db.eins('SELECT lat, lng FROM baustelle WHERE id = ?', b.baustelle_id) : null;
+    res.json({ ok: true, buchungId: id, standort: geo, baustelle: bs ? { lat: bs.lat, lng: bs.lng } : null });
   });
 
   /** Wer ist gerade eingestempelt (Dashboard „Heute“). Bauleiter/Polier: nur eigene Baustellen. */

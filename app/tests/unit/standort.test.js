@@ -94,32 +94,39 @@ test('15.40: immer eine frische Position – alte wird nicht genommen', async (t
   const alt = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   t.after(() => { if (alt) Object.defineProperty(globalThis, 'navigator', alt); else delete globalThis.navigator; });
   const optionen = [];
-  let rufe = 0;
-  const geraet = (f) => { rufe = 0; optionen.length = 0; Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { geolocation: { getCurrentPosition(ok, nein, o) { rufe++; optionen.push(o); const r = f(rufe); setTimeout(() => (r.code ? nein(r) : ok(r)), 1); } } } }); };
+  let rufe = 0, wachen = 0, aus = 0;
+  const geraet = (f) => { rufe = 0; wachen = 0; aus = 0; optionen.length = 0; Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { geolocation: {
+    getCurrentPosition(ok, nein, o) { rufe++; optionen.push(o); const r = f(rufe); setTimeout(() => (r.code ? nein(r) : ok(r)), 1); },
+    // wie ein Gerät: weitere Antworten von selbst, bis clearWatch
+    watchPosition(ok, nein) { wachen++; return setInterval(() => { rufe++; const r = f(rufe); if (r.code) nein(r); else ok(r); }, 10); },
+    clearWatch(id) { aus++; clearInterval(id); },
+  } } }); };
   const pos = (lat, alterMs) => ({ coords: { latitude: lat, longitude: 16, accuracy: 20.4 }, ...(alterMs === undefined ? {} : { timestamp: Date.now() - alterMs }) });
-  const kurz = { timeout: 200, wartenMs: 20 };
+  const kurz = { timeout: 200 };
 
   geraet(() => pos(47.1, 500));
   assert.deepEqual(await ortHolen(kurz), { standort: { lat: 47.1, lng: 16, genauigkeit: 20 } });
-  assert.equal(rufe, 1);
+  assert.equal(rufe, 1); assert.equal(wachen, 0);
   assert.equal(optionen[0].maximumAge, 0); assert.equal(optionen[0].enableHighAccuracy, true);
   // zuerst die gemerkte alte Position, dann eine neue → die neue
   const T = Date.now();
   geraet((n) => (n < 3 ? { ...pos(47.1), timestamp: T - 55000 } : pos(47.2, 0)));
   assert.equal((await ortHolen(kurz)).standort.lat, 47.2);
-  assert.equal(rufe, 3);
+  assert.equal(rufe, 3); assert.deepEqual([wachen, aus], [1, 1]); // Ortung danach sofort beendet – keine laufende Ortung
   // nur immer dieselbe alte → kein Standort statt eines falschen, und es endet
   geraet(() => ({ ...pos(47.1), timestamp: T - 55000 }));
   assert.deepEqual(await ortHolen(kurz), { fehler: 'zeit' });
-  assert.ok(rufe > 1);
+  assert.ok(rufe > 1); assert.deepEqual([wachen, aus], [1, 1]);
   // Uhr des Geräts geht falsch: der Zeitstempel ist „alt“, wird aber neuer → gilt
   geraet((n) => ({ ...pos(47.3), timestamp: T - 3600000 + n * 1000 }));
   assert.equal((await ortHolen(kurz)).standort.lat, 47.3);
   assert.equal(rufe, 2);
-  // ohne Zeitstempel oder in der Zukunft → gilt; Fehler beim zweiten Versuch wird gemeldet; „Mehr“ prüft das Alter nicht
+  // ohne Zeitstempel oder in der Zukunft → gilt; entzogene Erlaubnis wird gemeldet; „Mehr“ prüft das Alter nicht
   geraet(() => pos(47.4)); assert.equal((await ortHolen(kurz)).standort.lat, 47.4);
   geraet(() => pos(47.4, -90000)); assert.equal((await ortHolen(kurz)).standort.lat, 47.4);
-  geraet((n) => (n === 1 ? pos(47.1, 55000) : { code: 2 })); assert.deepEqual(await ortHolen(kurz), { fehler: 'aus' });
+  geraet((n) => (n === 1 ? pos(47.1, 55000) : { code: 1 })); assert.deepEqual(await ortHolen(kurz), { fehler: 'verweigert' });
+  // vorübergehend kein Empfang beim Warten → weiter warten
+  geraet((n) => (n === 1 ? { ...pos(47.1), timestamp: T - 55000 } : n < 4 ? { code: 2 } : pos(47.6, 0))); assert.equal((await ortHolen(kurz)).standort.lat, 47.6);
   geraet(() => pos(47.1, 55000)); assert.equal((await ortHolen({ ...kurz, maxAlter: Infinity })).standort.lat, 47.1);
   geraet(() => ({ code: 1 })); assert.deepEqual(await ortHolen(kurz), { fehler: 'verweigert' });
 });

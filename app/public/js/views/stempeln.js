@@ -202,9 +202,10 @@ export default async function stempeln(el, ctx) {
     const zeit = new Date().toISOString();
     // 15.30: Ortung gleich beim Drücken starten – die Buchung wartet nicht darauf
     const ortP = standortEingeschaltet(ctx) ? ortHolen(ORT) : null;
-    // 15.40: Lage der Baustelle dieser Buchung – für „bei der Baustelle“ bzw. den Abstand in der Anzeige (null = Baustelle unbekannt)
+    // 15.40: Lage der Baustelle für die Anzeige ohne Netz (mit Netz nennt sie der Server zur Buchung). null = unbekannt, z. B. noch
+    // gemerkte Baustellen der Vorversion ohne diese Felder
     const zielBs = bs(baustelleId != null ? baustelleId : st.baustelleId);
-    const ziel = zielBs ? { lat: zielBs.lat ?? null, lng: zielBs.lng ?? null } : null;
+    const ziel = zielBs && 'lat' in zielBs ? { lat: zielBs.lat, lng: zielBs.lng } : null;
     const lauf = ++ortLauf;
     ort = ortP ? { zustand: 'laeuft' } : null;
     const ortZeile = $('#cc-standort', el); if (ortZeile) ortZeile.outerHTML = ortHtml(ort);
@@ -253,7 +254,7 @@ export default async function stempeln(el, ctx) {
    */
   function standortAnhaengen(ortP, { buchungId, nr, lauf, standort = null, ziel = null }) {
     const gen = sitzungGeneration();
-    if (buchungId) nachtragMerken(ctx.ich.benutzer.id, buchungId, ziel);
+    if (buchungId) nachtragMerken(ctx.ich.benutzer.id, buchungId);
     return ortAnzeigen(lauf, nachtragLaeuft(buchungId ? `b${buchungId}` : `q${nr}`, (async () => {
       const r = standort ? { standort } : await ortP;
       let neu;
@@ -268,7 +269,7 @@ export default async function stempeln(el, ctx) {
         let behalten = false;
         for (let versuch = 0; versuch < 3 && gen === sitzungGeneration(); versuch++) {
           // vorAbmelden: geht noch unter der Sitzung der Person hinaus, auch wenn sie gerade abmeldet (das Abmelden wartet darauf)
-          try { await post(`/zeit/stempeln/${buchungId}/standort`, { standort: r.standort }, { vorAbmelden: true }); neu = { zustand: 'ok', lage: lageBeimStempeln(r.standort, ziel) }; break; }
+          try { const a = await post(`/zeit/stempeln/${buchungId}/standort`, { standort: r.standort }, { vorAbmelden: true }); neu = { zustand: 'ok', lage: lageBeimStempeln(r.standort, a && a.baustelle) }; break; }
           catch (e) { if (!vorlaeufig(e)) break; behalten = versuch === 2; if (!behalten) await new Promise((w) => setTimeout(w, 4000)); }
         }
         if (!behalten) nachtragErledigt(buchungId); // ohne Netz: gemerkt lassen, die Stempeluhr versucht es später noch einmal
@@ -302,7 +303,7 @@ export default async function stempeln(el, ctx) {
     for (const x of offen) {
       if (!x.standort) { nachtragErledigt(x.buchungId); continue; }
       ort = { zustand: 'laeuft' };
-      standortAnhaengen(null, { buchungId: x.buchungId, lauf: ++ortLauf, standort: x.standort, ziel: x.ziel || null });
+      standortAnhaengen(null, { buchungId: x.buchungId, lauf: ++ortLauf, standort: x.standort });
     }
   }
 
